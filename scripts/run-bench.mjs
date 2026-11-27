@@ -142,7 +142,7 @@ if (labWorkload !== null) {
   const lab = runConfigComparison({ workloadId: labWorkload, size: labSize, seed, iterations });
   const roofs = measureMachineRoofs(undefined, 0.25);
   const best = lab.configs.reduce((a, b) => ((b.opsPerSec || 0) > (a.opsPerSec || 0) ? b : a), lab.configs[0]);
-  const pos = rooflinePosition(labWorkload, best.opsPerSec, roofs);
+  const pos = rooflinePosition(labWorkload, best.opsPerSec, roofs, labSize * labSize);
   if (asJson) {
     console.log(JSON.stringify({
       tool: 'ArmBench Optimization Lab',

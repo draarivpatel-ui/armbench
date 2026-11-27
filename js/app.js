@@ -865,7 +865,7 @@ function drawLabChart(lab) {
   svg.append(axis);
 
   const bounded = state.roofs
-    ? rooflinePosition(lab.workloadId, best.opsPerSec, state.roofs).bounded
+    ? rooflinePosition(lab.workloadId, best.opsPerSec, state.roofs, lab.size * lab.size).bounded
     : null;
   const callout = svgEl('text', { x: W - 8, y: 16, 'text-anchor': 'end', class: 'chart-callout' });
   callout.textContent = bounded
@@ -939,7 +939,7 @@ function renderRoofline(lab) {
   const model = WORKLOAD_MODEL[lab.workloadId];
   const intensity = workloadIntensity(lab.workloadId);
   const best = lab.configs.reduce((a, b) => ((b.opsPerSec || 0) > (a.opsPerSec || 0) ? b : a), lab.configs[0]);
-  const pos = rooflinePosition(lab.workloadId, best.opsPerSec, roofs);
+  const pos = rooflinePosition(lab.workloadId, best.opsPerSec, roofs, lab.size * lab.size);
   els.roofIntensity.textContent = fmt(intensity, 2) + ' ops/byte (' + model.opsPerPixel + ' ops, ' + model.bytesPerPixel + ' bytes per pixel)';
   els.roofMem.textContent = fmtInt(roofs.memoryBytesPerSec) + ' bytes/sec, measured stream';
   els.roofCompute.textContent = fmtInt(roofs.computeOpsPerSec) + ' ops/sec, measured arithmetic';
@@ -952,7 +952,7 @@ function renderRoofline(lab) {
 function renderBottleneck(lab) {
   const parts = [];
   const best = lab.configs.reduce((a, b) => ((b.opsPerSec || 0) > (a.opsPerSec || 0) ? b : a), lab.configs[0]);
-  const pos = rooflinePosition(lab.workloadId, best.opsPerSec, state.roofs);
+  const pos = rooflinePosition(lab.workloadId, best.opsPerSec, state.roofs, lab.size * lab.size);
   parts.push('Roofline (model): the fastest config reaches ' +
     (pos.headroomPct === null ? 'an unmeasured share' : fmt(pos.headroomPct, 1) + '%') +
     ' of the attainable ceiling and is ' + pos.bounded + ' bound. ' + lab.verdict);

@@ -863,7 +863,7 @@ export function paretoFrontier(entries, keys) {
   };
   const frontierIds = [];
   const dominatedIds = [];
-  const dominance = {};
+  const dominance = Object.create(null);
   for (const e of entries) dominance[e.id] = [];
   for (const a of entries) {
     for (const b of entries) {
@@ -982,23 +982,28 @@ export function measureMachineRoofs(clock = labClock(), scale = 1) {
 }
 
 /**
- * Roofline position for one workload given a measured ops/sec and measured
- * roofs. Attainable is min(compute roof, memory roof times documented
- * intensity); headroom is the measured work rate as a share of it. Every
- * output here is a model figure, never a measurement.
+ * Roofline position for one workload given a measured whole image ops/sec
+ * reading, measured roofs and the pixels processed by one timed pass.
+ * Attainable is min(compute roof, memory roof times documented intensity);
+ * headroom is the measured work rate as a share of it. Every output here is
+ * a model figure, never a measurement.
  */
-export function rooflinePosition(workloadId, opsPerSec, roofs) {
+export function rooflinePosition(workloadId, opsPerSec, roofs, pixelsPerOp = 1) {
   const m = workloadModel(workloadId);
   if (!roofs || !Number.isFinite(roofs.memoryBytesPerSec) || !Number.isFinite(roofs.computeOpsPerSec)) {
     throw new TypeError('roofs with memoryBytesPerSec and computeOpsPerSec are required');
   }
+  if (!Number.isFinite(pixelsPerOp) || pixelsPerOp <= 0) {
+    throw new RangeError('pixelsPerOp must be a positive finite number');
+  }
   const intensity = m.opsPerPixel / m.bytesPerPixel;
   const memCeiling = roofs.memoryBytesPerSec * intensity;
   const ceiling = Math.min(roofs.computeOpsPerSec, memCeiling);
-  const achieved = Number.isFinite(opsPerSec) ? opsPerSec * m.opsPerPixel : null;
+  const achieved = Number.isFinite(opsPerSec) ? opsPerSec * pixelsPerOp * m.opsPerPixel : null;
   return {
     workloadId,
     intensity,
+    pixelsPerOp,
     achievedOpsPerSec: achieved,
     memoryCeilingOpsPerSec: memCeiling,
     ceilingOpsPerSec: ceiling,
@@ -1286,6 +1291,7 @@ export function utf8Bytes(str) {
   for (let i = 0; i < str.length; i++) {
     let cp = str.codePointAt(i);
     if (cp > 0xffff) i++;
+    if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd;
     if (cp < 0x80) out.push(cp);
     else if (cp < 0x800) { out.push(0xc0 | (cp >> 6), 0x80 | (cp & 63)); }
     else if (cp < 0x10000) {
@@ -1371,18 +1377,31 @@ export function sha256Hex(input) {
  * two space indent. Stable serialization is what makes the digest a
  * meaningful tamper check rather than a formatting artifact.
  */
-export function canonicalJson(value) {
-  const normalize = (v) => {
+export function canonicalJson(value, maxDepth = 64) {
+  if (!Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 1024) {
+    throw new RangeError('canonical JSON depth bound must be an integer from 1 to 1024');
+  }
+  const active = new Set();
+  const normalize = (v, depth) => {
     if (v === null || typeof v !== 'object') {
       if (typeof v === 'number' && !Number.isFinite(v)) return null;
       return v;
     }
-    if (Array.isArray(v)) return v.map(normalize);
-    const o = Object.create(null);
-    for (const k of Object.keys(v).sort()) o[k] = normalize(v[k]);
-    return o;
+    if (depth > maxDepth) throw new TypeError('canonical JSON depth bound exceeded');
+    if (active.has(v)) {
+      throw new TypeError('canonical JSON rejects cyclic ' + (Array.isArray(v) ? 'arrays' : 'objects'));
+    }
+    active.add(v);
+    try {
+      if (Array.isArray(v)) return v.map((item) => normalize(item, depth + 1));
+      const o = Object.create(null);
+      for (const k of Object.keys(v).sort()) o[k] = normalize(v[k], depth + 1);
+      return o;
+    } finally {
+      active.delete(v);
+    }
   };
-  return JSON.stringify(normalize(value), null, 2);
+  return JSON.stringify(normalize(value, 0), null, 2);
 }
 
 /**
@@ -1643,15 +1662,23 @@ function utf8Decode(bytes) {
     if (b < 0x80) { out += String.fromCodePoint(b); continue; }
     let cp;
     let need;
-    if (b < 0xc0) return null;
-    if (b < 0xe0) { cp = b & 0x1f; need = 1; }
-    else if (b < 0xf0) { cp = b & 0x0f; need = 2; }
-    else if (b < 0xf8) { cp = b & 0x07; need = 3; }
-    else return null;
+    let min = 0x80;
+    let max = 0xbf;
+    if (b >= 0xc2 && b <= 0xdf) { cp = b & 0x1f; need = 1; }
+    else if (b >= 0xe0 && b <= 0xef) {
+      cp = b & 0x0f; need = 2;
+      if (b === 0xe0) min = 0xa0;
+      if (b === 0xed) max = 0x9f;
+    } else if (b >= 0xf0 && b <= 0xf4) {
+      cp = b & 0x07; need = 3;
+      if (b === 0xf0) min = 0x90;
+      if (b === 0xf4) max = 0x8f;
+    } else return null;
     if (i + need >= bytes.length) return null;
     for (let j = 0; j < need; j++) {
       const nb = bytes[++i];
       if ((nb & 0xc0) !== 0x80) return null;
+      if (j === 0 && (nb < min || nb > max)) return null;
       cp = (cp << 6) | (nb & 0x3f);
     }
     out += String.fromCodePoint(cp);
@@ -1661,6 +1688,9 @@ function utf8Decode(bytes) {
 
 export function b64urlDecode(str) {
   if (typeof str !== 'string' || !/^[A-Za-z0-9_-]*$/.test(str) || str.length % 4 === 1) return null;
+  const rem = str.length % 4;
+  if (rem === 2 && (B64URL.indexOf(str[str.length - 1]) & 0x0f) !== 0) return null;
+  if (rem === 3 && (B64URL.indexOf(str[str.length - 1]) & 0x03) !== 0) return null;
   const bytes = [];
   for (let i = 0; i < str.length; i += 4) {
     const c0 = B64URL.indexOf(str[i]);
