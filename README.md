@@ -2,6 +2,11 @@
 
 An image and video workload bench for Arm. It times real kernels on the local Arm CPU in your browser, then places those readings beside cloud figures that are always labeled as estimates. Built by Aariv Patel as an entry for the OpenCV computer vision competition 2026.
 
+## Demo
+
+- [Open the live demo](https://aariv.xyz/armbench/)
+- [Watch the local demo video](video/demo.mp4)
+
 ## Honesty Statement, Read This First
 
 AWS Graviton was not used. No cloud instance was contacted at any point. The local measurements in this repository were taken on an Apple Silicon Mac (Arm64, Armv8 and Armv9), which is a genuine Arm CPU but not the AWS Graviton target. Local Arm measurements stand in for cloud figures, every cloud figure is an arithmetic estimate carrying an Estimate badge with its assumptions listed, and no estimate is ever presented as a measurement. Section 3 of the Environment Card panel and the README section below document the exact plug in point for rerunning the identical suite on an EC2 Graviton instance.
