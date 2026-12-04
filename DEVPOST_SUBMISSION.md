@@ -4,6 +4,10 @@
 - [Watch the local demo video](video/demo.mp4)
 - [Read the source](https://github.com/draarivpatel-ui/armbench)
 
+## 30 second judge walkthrough
+
+Open the live demo and press the 1-click **Run 30s Judge Demo** button above the fold. It runs the seeded all-size workload bench against the real timing engine, then fills the live proof card with the measured row count, a 1024 px kernel throughput, the labeled cloud projection and the run stability verdict. The comparison, telemetry, audit and report panels below use the same rows.
+
 ## Inspiration
 
 Benchmark results often arrive as one mean with no visible machine, dispersion or assumptions. The project began with a constraint: no AWS Graviton instance was available. Rather than imply otherwise, ArmBench measures what this local Arm machine can run and labels every cloud figure as an estimate with its arithmetic exposed.

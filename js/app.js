@@ -33,6 +33,12 @@ const els = {
   itersInput: $('#iters-input'),
   seedInput: $('#seed-input'),
   runBtn: $('#run-btn'),
+  judgeDemoBtn: $('#judge-demo-btn'),
+  judgeProofLead: $('#judge-proof-lead'),
+  judgeMetricRows: $('#judge-metric-rows'),
+  judgeMetricKernel: $('#judge-metric-kernel'),
+  judgeMetricEstimate: $('#judge-metric-estimate'),
+  judgeMetricVerdict: $('#judge-metric-verdict'),
   benchStatus: $('#bench-status'),
   queueList: $('#queue-list'),
   resultsBody: $('#results-body'),
@@ -200,6 +206,7 @@ function setControlsDisabled(disabled) {
   els.itersInput.disabled = disabled;
   els.seedInput.disabled = disabled;
   els.runBtn.disabled = disabled;
+  els.judgeDemoBtn.disabled = disabled;
   els.runBtn.textContent = disabled ? 'Running' : 'Run Bench';
   els.cancelBtn.disabled = !disabled;
 }
@@ -234,6 +241,59 @@ function markQueue(index, stateName, row) {
 
 function status(text) {
   els.benchStatus.textContent = text;
+}
+
+function setJudgeMetricText(value) {
+  els.judgeMetricRows.textContent = value;
+  els.judgeMetricKernel.textContent = value;
+  els.judgeMetricEstimate.textContent = value;
+  els.judgeMetricVerdict.textContent = value;
+}
+
+function renderJudgeProof(runRecord) {
+  const rows = runRecord && Array.isArray(runRecord.rows) ? runRecord.rows : [];
+  if (rows.length === 0) {
+    els.judgeProofLead.textContent = 'No measured rows are available, so the proof card stays empty.';
+    setJudgeMetricText('Not run');
+    return;
+  }
+  const showcase = rows.find((row) => row.workloadId === 'grayscale' && row.size === 1024) ||
+    rows.find((row) => row.workloadId !== 'video') || rows[0];
+  const telemetry = runTelemetry(rows);
+  const opsText = Number.isFinite(showcase.opsPerSec) ? fmtInt(showcase.opsPerSec) + ' ops/sec' : 'n/a';
+  const estimateText = Number.isFinite(showcase.opsPerSec)
+    ? fmtInt(estimateFromLocal(showcase.opsPerSec).opsPerSec) + ' ops/sec, Estimate'
+    : 'n/a';
+  const sizeText = showcase.workloadId === 'video' ? 'video pipeline' : showcase.size + ' px';
+  const cvText = telemetry.worstCvPercent === null
+    ? 'no dispersion data'
+    : 'worst CV ' + fmt(telemetry.worstCvPercent, 1) + '%';
+
+  els.judgeProofLead.textContent = 'Proof complete: ' + rows.length + ' measured rows from seed ' +
+    runRecord.seed + ' now drive the comparison, telemetry, audit and report panels.';
+  els.judgeMetricRows.textContent = rows.length + ' live rows';
+  els.judgeMetricKernel.textContent = showcase.label + ' at ' + sizeText + ': ' + opsText +
+    ', mean ' + fmt(showcase.meanMs) + ' ms';
+  els.judgeMetricEstimate.textContent = estimateText;
+  els.judgeMetricVerdict.textContent = telemetry.verdict + ', ' + cvText;
+}
+
+async function runJudgeDemo() {
+  if (state.running || state.labRunning || state.stressRunning) {
+    els.judgeProofLead.textContent = 'The engine is busy with another run. Wait for it to finish, then press the demo again.';
+    return;
+  }
+  els.sizeSelect.value = 'all';
+  els.itersInput.value = '5';
+  els.seedInput.value = '1337';
+  drawPreview();
+  els.judgeProofLead.textContent = 'Running the seeded all-size showcase. The card updates only after real engine rows complete.';
+  setJudgeMetricText('Measuring');
+  const result = await runBench();
+  if (!result) {
+    els.judgeProofLead.textContent = 'The demo stopped before completion, so no partial proof card was filled.';
+    setJudgeMetricText('Not run');
+  }
 }
 
 async function runBench() {
@@ -287,13 +347,13 @@ async function runBench() {
     status('Run stopped after ' + rows.length + ' completed steps: ' +
       (failure && failure.message ? failure.message : 'engine error') +
       '. No partial or synthesized report was produced.');
-    return;
+    return null;
   }
 
   if (cancelled || rows.length === 0) {
     els.roState.textContent = 'Ready';
     status('Run cancelled after ' + rows.length + ' completed steps. No partial or synthesized report was produced.');
-    return;
+    return null;
   }
 
   const wallSeconds = (performance.now() - startedAt) / 1000;
@@ -308,8 +368,10 @@ async function runBench() {
   els.roState.textContent = 'Ready';
   updateAuditButtons();
   updateBookmark();
+  renderJudgeProof(state.lastRun);
   status('Run complete: ' + rows.length + ' measured readings in ' + fmt(wallSeconds, 1) +
     ' seconds. Comparison, telemetry and report are ready. Every reading above is a live measurement.');
+  return state.lastRun;
 }
 
 /* Results table --------------------------------------------------------------- */
@@ -1224,6 +1286,7 @@ function init() {
   drawChart();
 
   els.runBtn.addEventListener('click', runBench);
+  els.judgeDemoBtn.addEventListener('click', runJudgeDemo);
   els.cancelBtn.addEventListener('click', () => {
     if (state.running) {
       state.cancelled = true;
